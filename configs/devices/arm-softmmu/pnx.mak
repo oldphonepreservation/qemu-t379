@@ -1,0 +1,1 @@
+CONFIG_PNX6710=y

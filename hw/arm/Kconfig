@@ -98,6 +98,7 @@ config MUSCA
     select PL011 # UART
     select PL031
     select SPLIT_IRQ
+    select PL181
     select UNIMP
 
 config NETDUINO2
@@ -125,6 +126,7 @@ config OMAP
     select PFLASH_CFI01
     select SD
     select SERIAL_MM
+    select PL080
 
 config REALVIEW
     bool
@@ -298,6 +300,7 @@ config ALLWINNER_A10
     select ALLWINNER_GPIO
     select AXP2XX_PMU
     select SERIAL_MM
+    select PL080
     select UNIMP
     select USB_OHCI_SYSBUS
 
@@ -310,6 +313,7 @@ config ALLWINNER_H3
     select ALLWINNER_I2C
     select ALLWINNER_WDT
     select SERIAL_MM
+    select PL080
     select ARM_TIMER
     select ARM_GIC
     select UNIMP
@@ -326,6 +330,7 @@ config ALLWINNER_R40
     select ALLWINNER_WDT
     select AXP2XX_PMU
     select SERIAL_MM
+    select PL080
     select ARM_TIMER
     select ARM_GIC
     select UNIMP
@@ -456,6 +461,7 @@ config NPCM7XX
     select PL310  # cache controller
     select PMBUS
     select SERIAL_MM
+    select PL080
     select SSI
     select UNIMP
     select PCA954X
@@ -470,6 +476,7 @@ config NPCM8XX
     select PL310  # cache controller
     select NPCM7XX
     select SERIAL_MM
+    select PL080
     select SSI
     select UNIMP
 
@@ -500,6 +507,7 @@ config FSL_IMX31
     select FSL_IMX31_CCM
     select GPIO_IMX
     select SERIAL_MM
+    select PL080
     select IMX_AVIC
     select IMX_EPIT
     select IMX_GPT
@@ -550,6 +558,7 @@ config ASPEED_SOC
     select PCA9552
     select PCA9554
     select SERIAL_MM
+    select PL080
     select SMBUS_EEPROM
     select PCA954X
     select SSI
@@ -734,6 +743,7 @@ config MSF2
     select ARM_V7M
     select PTIMER
     select SERIAL_MM
+    select PL080
     select SSI
     select UNIMP
 
@@ -774,3 +784,13 @@ config AXIADO_EVK
     default y
     depends on TCG && ARM
     select AXIADO_SOC
+
+config PNX6710
+    bool
+    default y
+    depends on TCG && ARM
+    select PNX67XX_DEVICES
+    select SPLIT_IRQ
+    select SERIAL_MM
+    select PL080
+    select DEVICE_TREE

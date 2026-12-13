@@ -1,0 +1,2 @@
+config PNX67XX_DEVICES
+    bool

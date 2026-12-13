@@ -32,7 +32,7 @@
 #include "hw/core/sysbus.h"
 #include "qom/object.h"
 
-#define PL080_MAX_CHANNELS 8
+#define PL080_MAX_CHANNELS 16
 
 typedef struct {
     uint32_t src;
@@ -50,12 +50,13 @@ struct PL080State {
     SysBusDevice parent_obj;
 
     MemoryRegion iomem;
-    uint8_t tc_int;
-    uint8_t tc_mask;
-    uint8_t err_int;
-    uint8_t err_mask;
+    uint16_t tc_int;
+    uint16_t tc_mask;
+    uint16_t err_int;
+    uint16_t err_mask;
     uint32_t conf;
     uint32_t sync;
+    uint32_t static_req;    /* request lines held asserted (always-ready peripherals) */
     uint32_t req_single;
     uint32_t req_burst;
     pl080_channel chan[PL080_MAX_CHANNELS];

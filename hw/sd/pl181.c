@@ -54,16 +54,32 @@ struct PL181State {
     int32_t linux_hack;
     uint32_t fifo[PL181_FIFO_LEN]; /* TODO use Fifo32 */
     qemu_irq irq[2];
+    uint32_t fifoctrl;      /* PNX FCI +0x50 (clock gate); reads back */
+    QEMUBH *dma_bh;         /* raises dma_req outside the MMIO access */
+    qemu_irq dma_req;       /* optional: FIFO needs service (PNX FCI DMA) */
     /* GPIO outputs for 'card is readonly' and 'card inserted' */
     qemu_irq card_readonly;
     qemu_irq card_inserted;
 };
 
+static void pl181_dma_bh(void *opaque);
+
+static int pl181_post_load(void *opaque, int version_id)
+{
+    PL181State *s = opaque;
+
+    /* the DMA request is a level derived from the FIFO state: re-assert it */
+    pl181_dma_bh(s);
+    return 0;
+}
+
 static const VMStateDescription vmstate_pl181 = {
     .name = "pl181",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
+    .post_load = pl181_post_load,
     .fields = (const VMStateField[]) {
+        VMSTATE_UINT32_V(fifoctrl, PL181State, 2),
         VMSTATE_UINT32(clock, PL181State),
         VMSTATE_UINT32(power, PL181State),
         VMSTATE_UINT32(cmdarg, PL181State),
@@ -132,9 +148,38 @@ static const VMStateDescription vmstate_pl181 = {
 static const unsigned char pl181_id[] =
 { 0x81, 0x11, 0x04, 0x00, 0x0d, 0xf0, 0x05, 0xb1 };
 
+static void pl181_dma_bh(void *opaque)
+{
+    PL181State *s = opaque;
+    bool req = false;
+
+    if (s->datactrl & PL181_DATA_ENABLE) {
+        if (s->datactrl & PL181_DATA_DIRECTION) {
+            req = s->fifo_len > 0;
+        } else {
+            req = s->fifo_len < PL181_FIFO_LEN;
+        }
+    }
+    qemu_set_irq(s->dma_req, req);
+}
+
+static void pl181_dma_now(PL181State *s)
+{
+    pl181_dma_bh(s);
+}
+
+static void pl181_update_dma(PL181State *s)
+{
+    /* The DMA controller reads/writes the FIFO window synchronously when
+     * the request line rises, which would re-enter this device's MMIO. */
+    qemu_bh_schedule(s->dma_bh);
+}
+
 static void pl181_update(PL181State *s)
 {
     int i;
+
+    pl181_update_dma(s);
     for (i = 0; i < 2; i++) {
         qemu_set_irq(s->irq[i], (s->status & s->mask[i]) != 0);
     }
@@ -349,6 +394,8 @@ static uint64_t pl181_read(void *opaque, hwaddr offset,
             pl181_update(s);
         }
         return tmp;
+    case 0x50: /* PNX FCI FIFOCTRL: not part of the PL181 */
+        return s->fifoctrl;
     case 0x80: case 0x84: case 0x88: case 0x8c: /* FifoData */
     case 0x90: case 0x94: case 0x98: case 0x9c:
     case 0xa0: case 0xa4: case 0xa8: case 0xac:
@@ -359,9 +406,12 @@ static uint64_t pl181_read(void *opaque, hwaddr offset,
         } else {
             uint32_t value;
             value = pl181_fifo_pop(s);
-            s->linux_hack = 1;
+            /* the Linux-pl181 refill hack must not apply when a DMA
+             * controller drains the FIFO (PNX FCI): refill at once */
+            s->linux_hack = s->dma_req ? 0 : 1;
             pl181_fifo_run(s);
             pl181_update(s);
+            pl181_dma_now(s);   /* DMA-driven: the request must follow at once */
             return value;
         }
     default:
@@ -415,6 +465,7 @@ static void pl181_write(void *opaque, hwaddr offset,
             s->datacnt = s->datalength;
             pl181_fifo_run(s);
         }
+        pl181_update(s);
         break;
     case 0x38: /* Clear */
         s->status &= ~(value & 0x7ff);
@@ -425,6 +476,9 @@ static void pl181_write(void *opaque, hwaddr offset,
     case 0x40: /* Mask1 */
         s->mask[1] = value;
         break;
+    case 0x50: /* PNX FCI FIFOCTRL */
+        s->fifoctrl = value;
+        break;
     case 0x80: case 0x84: case 0x88: case 0x8c: /* FifoData */
     case 0x90: case 0x94: case 0x98: case 0x9c:
     case 0xa0: case 0xa4: case 0xa8: case 0xac:
@@ -434,6 +488,8 @@ static void pl181_write(void *opaque, hwaddr offset,
         } else {
             pl181_fifo_push(s, value);
             pl181_fifo_run(s);
+            pl181_update(s);
+            pl181_dma_now(s);
         }
         break;
     default:
@@ -480,6 +536,7 @@ static void pl181_reset(DeviceState *d)
     s->datatimer = 0;
     s->datalength = 0;
     s->datactrl = 0;
+    s->fifoctrl = 4;
     s->datacnt = 0;
     s->status = 0;
     s->linux_hack = 0;
@@ -503,6 +560,8 @@ static void pl181_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq[1]);
     qdev_init_gpio_out_named(dev, &s->card_readonly, "card-read-only", 1);
     qdev_init_gpio_out_named(dev, &s->card_inserted, "card-inserted", 1);
+    qdev_init_gpio_out_named(dev, &s->dma_req, "dma-req", 1);
+    s->dma_bh = qemu_bh_new(pl181_dma_bh, s);
 
     qbus_init(&s->sdbus, sizeof(s->sdbus), TYPE_PL181_BUS, dev, "sd-bus");
 }

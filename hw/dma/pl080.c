@@ -53,17 +53,14 @@ static const VMStateDescription vmstate_pl080 = {
     .version_id = 1,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
-        VMSTATE_UINT8(tc_int, PL080State),
-        VMSTATE_UINT8(tc_mask, PL080State),
-        VMSTATE_UINT8(err_int, PL080State),
-        VMSTATE_UINT8(err_mask, PL080State),
+        VMSTATE_UINT16(tc_int, PL080State),
+        VMSTATE_UINT16(tc_mask, PL080State),
+        VMSTATE_UINT16(err_int, PL080State),
+        VMSTATE_UINT16(err_mask, PL080State),
         VMSTATE_UINT32(conf, PL080State),
         VMSTATE_UINT32(sync, PL080State),
         VMSTATE_UINT32(req_single, PL080State),
         VMSTATE_UINT32(req_burst, PL080State),
-        VMSTATE_UINT8(tc_int, PL080State),
-        VMSTATE_UINT8(tc_int, PL080State),
-        VMSTATE_UINT8(tc_int, PL080State),
         VMSTATE_STRUCT_ARRAY(chan, PL080State, PL080_MAX_CHANNELS,
                              1, vmstate_pl080_channel, pl080_channel),
         VMSTATE_INT32(running, PL080State),
@@ -102,6 +99,7 @@ static void pl080_run(PL080State *s)
     uint8_t buff[4];
     uint32_t req;
     uint32_t next_lli;
+    bool pfc;
 
     s->tc_mask = 0;
     for (c = 0; c < s->nchannels; c++) {
@@ -130,10 +128,13 @@ again:
                     != PL080_CCONF_E)
                 continue;
             flow = (ch->conf >> 11) & 7;
+            pfc = flow >= 4;
             if (flow >= 4) {
-                qemu_log_mask(LOG_UNIMP,
-                              "pl080_run: Peripheral flow control not implemented\n");
-                continue;
+                /* Peripheral flow control: the peripheral ends the transfer;
+                 * approximate it with the programmed element count, paced by
+                 * the same request lines as the DMAC-controlled variants. */
+                static const uint8_t pfc_map[4] = { 3, 1, 2, 3 };
+                flow = pfc_map[flow - 4];
             }
             src_id = (ch->conf >> 1) & 0x1f;
             dest_id = (ch->conf >> 6) & 0x1f;
@@ -201,6 +202,11 @@ again:
             }
 
             size -= xsize / swidth;
+            if (pfc && size == 0) {
+                /* peripheral flow control: the peripheral, not the count,
+                 * ends the transfer (see pl080_set_req) */
+                size = 0xfff;
+            }
             ch->ctrl = (ch->ctrl & 0xfffff000) | size;
             if (size == 0) {
                 /* Transfer complete.  */
@@ -224,6 +230,12 @@ again:
                                                    NULL);
                 } else {
                     ch->conf &= ~PL080_CCONF_E;
+                    if (flow == 2) {
+                        /* peripheral-paced transfer finished: forget any
+                         * request left over from the peripheral */
+                        s->req_single &= ~(1u << src_id) | s->static_req;
+                        s->req_burst &= ~(1u << src_id);
+                    }
                 }
                 if (ch->ctrl & PL080_CCTRL_I) {
                     s->tc_int |= 1 << c;
@@ -245,14 +257,14 @@ static uint64_t pl080_read(void *opaque, hwaddr offset,
     uint32_t mask;
 
     if (offset >= 0xfe0 && offset < 0x1000) {
-        if (s->nchannels == 8) {
+        if (s->nchannels >= 8) {
             return pl080_id[(offset - 0xfe0) >> 2];
         } else {
             return pl081_id[(offset - 0xfe0) >> 2];
         }
     }
-    if (offset >= 0x100 && offset < 0x200) {
-        i = (offset & 0xe0) >> 5;
+    if (offset >= 0x100 && offset < 0x100 + 0x20 * PL080_MAX_CHANNELS) {
+        i = (offset - 0x100) >> 5;
         if (i >= s->nchannels)
             goto bad_offset;
         switch ((offset >> 2) & 7) {
@@ -312,10 +324,12 @@ static void pl080_write(void *opaque, hwaddr offset,
     PL080State *s = (PL080State *)opaque;
     int i;
 
-    if (offset >= 0x100 && offset < 0x200) {
-        i = (offset & 0xe0) >> 5;
+    if (offset >= 0x100 && offset < 0x100 + 0x20 * PL080_MAX_CHANNELS) {
+        i = (offset - 0x100) >> 5;
         if (i >= s->nchannels)
             goto bad_offset;
+        if (0) qemu_log_mask(LOG_UNIMP, "pl080: ch%d reg %x <- %08x\n", i,
+                      (unsigned)(offset & 0x1f), (uint32_t)value);
         switch ((offset >> 2) & 7) {
         case 0: /* SrcAddr */
             s->chan[i].src = value;
@@ -386,7 +400,7 @@ static void pl080_reset(DeviceState *dev)
     s->err_mask = 0;
     s->conf = 0;
     s->sync = 0;
-    s->req_single = 0;
+    s->req_single = s->static_req;
     s->req_burst = 0;
     s->running = 0;
 
@@ -396,6 +410,38 @@ static void pl080_reset(DeviceState *dev)
         s->chan[i].lli = 0;
         s->chan[i].ctrl = 0;
         s->chan[i].conf = 0;
+    }
+}
+
+static void pl080_set_req(void *opaque, int line, int level)
+{
+    PL080State *s = opaque;
+
+    if (0) qemu_log_mask(LOG_UNIMP, "pl080: req line %d = %d\n", line, level);
+    if (level) {
+        s->req_single |= 1u << line;
+        pl080_run(s);
+    } else {
+        if ((s->req_single & (1u << line)) && !(s->static_req & (1u << line))) {
+            /* request dropped: a peripheral-controlled transfer is over */
+            unsigned c;
+
+            for (c = 0; c < s->nchannels; c++) {
+                pl080_channel *ch = &s->chan[c];
+                unsigned fl = (ch->conf >> 11) & 7;
+
+                if ((ch->conf & PL080_CCONF_E) && fl >= 4 &&
+                    (((ch->conf >> 1) & 0x1f) == line ||
+                     ((ch->conf >> 6) & 0x1f) == line)) {
+                    ch->conf &= ~PL080_CCONF_E;
+                    if (ch->ctrl & PL080_CCTRL_I) {
+                        s->tc_int |= 1 << c;
+                    }
+                    pl080_update(s);
+                }
+            }
+        }
+        s->req_single &= ~(1u << line) | s->static_req;
     }
 }
 
@@ -410,6 +456,7 @@ static void pl080_init(Object *obj)
     sysbus_init_irq(sbd, &s->interr);
     sysbus_init_irq(sbd, &s->inttc);
     s->nchannels = 8;
+    qdev_init_gpio_in_named(DEVICE(obj), pl080_set_req, "req", 16);
 }
 
 static void pl080_realize(DeviceState *dev, Error **errp)
@@ -432,6 +479,7 @@ static void pl081_init(Object *obj)
 }
 
 static const Property pl080_properties[] = {
+    DEFINE_PROP_UINT32("static-req", PL080State, static_req, 0),
     DEFINE_PROP_LINK("downstream", PL080State, downstream,
                      TYPE_MEMORY_REGION, MemoryRegion *),
 };
