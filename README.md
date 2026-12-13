@@ -1,5 +1,12 @@
 # QEMU-T379
 
+[![Stock OS running on QEMU Windows](./images/qemu-t379-win.png)]
+
+[![Stock OS running on QEMU Ubuntu](./images/qemu-t379-linux.png)]
+
+[![Linux port running on QEMU Ubuntu](./images/qemu-t379-linux2.png)]
+
+
 This is a fork of QEMU from commit [20c0565](https://github.com/qemu/qemu/commit/20c0565dea3cafee2ac9f1e9e28b4ee2b1df7746) which adds the [Samsung Gravity TXT](https://lpcwiki.miraheze.org/wiki/Samsung_Gravity_TXT) as an emulation target.
 
 Information and specifications about the phone itself can be found on the LPCWiki page linked above, but to keep things simple:
@@ -14,7 +21,7 @@ To aid in potential future modification efforts that can be tested on a virtual 
 
 ### What can I do with it?
 If you are interested in trying to make firmware modifications, the possibilities are endless, but if not:
-* Use it as a convoluted desktop clock
+* Use it as a convoluted desktop clock that you have to "wake up" (no "backlight always on" option, smh)
 * Play the built-in J2ME demo games exactly how the original phone would process them
 * Run Adobe Flash SWF files in the phone's preloaded browser
 * Test potentially dangerous secret dial codes without risk of crashing or bricking a real phone
@@ -23,7 +30,7 @@ If you are interested in trying to make firmware modifications, the possibilitie
 ### What works?
 * The stock OS boots up and all of the **No SIM Mode** features work as intended. Keep reading if you wish to learn more.
 * The Linux port for the phone boots up, shows the bootlog on both the screen and whatever you set as the -serial source
-* Passing a FAT32-formatted image file to `-drive` makes the card show up in the stock OS. It doesn't have to stricly be FAT32 in the Linux port, of course.
+* Passing a FAT32-formatted image file to `-drive` makes the card show up in the stock OS. It doesn't have to strictly be FAT32 in the Linux port, of course.
 * Keyboard keys mapped to virtual keypad buttons
 * Simulated connection/disconnection of both a charging cable and USB data cable
 * Simulated slide up/down events, which rotates the display
@@ -34,13 +41,38 @@ If you are interested in trying to make firmware modifications, the possibilitie
 * Camera: the app at least opens, but no frames get pushed, and halted phone dumps were inconclusive.
 * Anything that uses the image/video acceleration blocks of the SoC: don't expect crunchy 3GPs to open. Even if they did, they'd likely freeze trying to interact with the stubbed audio DSP.
 * Phone's IMEI and other network details are zeroed out, and this is a side effect of the real flasher erasing those parts of the flash chip. It doesn't particularly matter since there is no network for the phone to connect to, but I'll still point it out.
-* Last updated frame stays on screen: not necessarily something that "doesn't work", but I imagine people will ask about it. If the clock stops updating, press one of the keys. You may want to change the backlight timer, or slide the phone up with **F12** so it stops occuring.
+* Last updated frame stays on screen: not necessarily something that "doesn't work", but I imagine people will ask about it. If the clock stops updating, press one of the keys. Unfortunately the stock OS has no option for keeping the backlight on indefinitely.
 
 ### What are the controls?
-Put em here it's so damn late
+
+**Arrow keys** - same as real phone
+
+**Backspace** - End button
+
+**Enter** or **Home** - "OK"
+
+**F1** - left softkey
+
+**F2** - right softkey
+
+**F7** - insert or remove headphones (no visual indicator, but both stock OS and Linux can "see" that)
+
+**F8** - insert or remove USB cable (just decorative right now)
+
+**F10** - insert or remove charger
+
+**F11** - insert or remove SD card
+
+**F12** - slide up or down
+
+**Keyboard numbers** - same as real phone
+
+**Numpad asterisk** - same as real phone
+
+**Numpad /** - # symbol on phone
 
 ### Can you emulate other PNX67xx phones with this?
-Not necessarily. Chipset agnostic stuff such as the memory controller, timers, DMA, VDE, and so on should carry over, but there's absolutely no guarantee. Expect to do some tweaking of your own if this is your goal (but do show your results!)
+Not necessarily without modification. Chipset agnostic stuff such as the memory controller, timers, DMA, VDE, and so on should carry over, but there's absolutely no guarantee. Expect to do some tweaking of your own if this is your goal (but do show your results!)
 
 I did try to "flash" other phone firmwares by passing the files through to `pnx_flash.py`, without changing any NAND info:
 
@@ -51,11 +83,11 @@ I did try to "flash" other phone firmwares by passing the files through to `pnx_
 Follow this if you are new to GitHub and just want the dang EXE.
 
 ### Linux
-I built the app binary using Ubuntu 22.04, so it should run on that and later versions.
+I built the app binary using Ubuntu 22.04, so it should run on that and later versions of Debian-like distros at minimum.
 
 Download **qemu-t379-linux.zip** and unzip it somewhere.
 
-Before anything, ensure the file is executable:
+Before anything, ensure the binary is executable:
 
     chmod +x qemu-system-arm
 
@@ -67,13 +99,13 @@ To run the stock OS with persistent NAND off (think "immutable filesystem"):
 
 Add `-global pnx67xx-nfi.persist=on` if you want NAND writes to go straight to stockNAND.img or your NAND dump of choice. This can cause bootloops if you close QEMU while the phone is in the middle of writing something, so make a backup of stockNAND.img and be careful!
 
-Add `-drive file='/path/to/card.img',if=sd,format=raw` to add an SD card image. The stock OS officially supports up to 32 GB files, it might be able to "read" more than that in the Linux port, but I haven't tested this. I wouldn't count on the real phone to be able to see SDXC cards.
+Add `-drive file='/path/to/card.img',if=sd,format=raw` to add an SD card image. The stock OS officially supports up to 32 GB microSDHC cards, it might be able to "read" more than that in the Linux port, but I haven't tested this. I wouldn't count on the real phone to be able to see SDXC cards.
 
 To run the Linux port:
 
     ./qemu-system-arm -M t379 -kernel '/path/to/Image' -dtb '/path/to/t379.dtb'
 
-This does not take a NAND image, as the Linux port does not currently do NAND writing. If you'd like to ensure 100% accuracy, you can use the patched LCDACT card hook firmware and "flash" that to a NAND image. It should be functionally identical otherwise, though.
+This does not take a NAND image, as the Linux port does not currently do NAND writing. If you'd like to ensure 100% accuracy, you can use the patched LCDACT card hook firmware and "flash" that to a NAND image (will be available soon). It should be functionally identical otherwise, though.
 
 ### Windows
 Built on Windows 10, so it should run there and on Windows 11.
@@ -132,10 +164,10 @@ From here, start the build:
 
 ## Flash It Yourself (Linux only)
 
-If you don't want to use the pre-made stockNAND.img file, you can use either `t379_flash.py` or `pnx_flash.py` to "flash" the phone to a blank NAND image, just like a real Gravity TXT would in DFU mode. Make sure both files are in the same place, as `pnx_flash.py` makes use of `t379_flash.py`.
+If you don't want to use the pre-made stockNAND.img file, you can use either `t379_flash.py` or `pnx_flash.py` in the **pnx67xx-tools** subfolder to "flash" the phone to a blank NAND image, just like a real Gravity TXT would in DFU mode. Make sure both files are in the same place, as `pnx_flash.py` makes use of `t379_flash.py`.
 
 Simply point `pnx_flash.py` to an unzipped folder containing the Gravity TXT's original firmware files and DFU loader:
 
     python3 pnx_flash.py (/path/to/fw/folder) NAND.img -ptt (/path/to/fw.ptt) --loader T379_DFU.bin --qemu (/path/to/qemu/binary)
 
-The emulated phone does this over the UART interface, which is quite slow. Expect to wait a while!
+The emulated phone does this over the UART interface, which is quite slow (~15 minutes in my testing). Expect to wait a while!
