@@ -80,12 +80,12 @@ I did try to "flash" other phone firmwares by passing the files through to `pnx_
 * SGH-C414: flashed fine, but never booted.
 
 ## Quick Setup
-Follow this if you are new to GitHub and just want the dang EXE.
+Follow this if you are new to GitHub and just want the dang EXE. Head to [the Releases section](https://github.com/oldphonepreservation/qemu-t379/releases) to find the files mentioned here.
 
 ### Linux
 I built the app binary using Ubuntu 22.04, so it should run on that and later versions of Debian-like distros at minimum.
 
-Download **qemu-t379-linux.zip** and unzip it somewhere.
+Download **qemu-system-arm** and place it somewhere.
 
 Before anything, ensure the binary is executable:
 
@@ -120,7 +120,7 @@ To run the stock OS with persistent NAND off:
 
 Add `-global pnx67xx-nfi.persist=on` if you want NAND writes to go straight to stockNAND.img or your NAND dump of choice. This can cause bootloops if you close QEMU while the phone is in the middle of writing something, so make a backup of stockNAND.img and be careful!
 
-Add `-drive file='/path/to/card.img',if=sd,format=raw` to add an SD card image. The stock OS officially supports up to 32 GB files, it might be able to "read" more than that in the Linux port, but I haven't tested this. I wouldn't count on the real phone to be able to see SDXC cards.
+Add `-drive file='/path/to/card.img',if=sd,format=raw` to add an SD card image. The stock OS officially supports up to 32 GB cards, it might be able to "read" more than that in the Linux port, but I haven't tested this. I wouldn't count on the real phone to be able to see SDXC cards.
 
 To run the Linux port:
 
